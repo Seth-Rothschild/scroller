@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Scroll Ruler</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #0a0a1a;
+      font-family: 'Courier New', monospace;
+      color: #e0e0e0;
+      overflow-x: hidden;
+    }
+
+    /* ── HUD (fixed overlay) ── */
+    #hud {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 8px 12px;
+      background: rgba(10,10,26,0.88);
+      backdrop-filter: blur(6px);
+      border-bottom: 1px solid #2a2a4a;
+      pointer-events: none;
+    }
+
+    #hud-dist {
+      font-size: 1.4rem;
+      font-weight: bold;
+      color: #7ef7c8;
+      min-width: 110px;
+      text-align: right;
+    }
+
+    #hud-vel {
+      font-size: 0.85rem;
+      color: #f7c87e;
+      min-width: 90px;
+    }
+
+    #hud-badge {
+      font-size: 0.8rem;
+      padding: 3px 8px;
+      border-radius: 20px;
+      background: #1a1a3a;
+      border: 1px solid #3a3a6a;
+      color: #aaa;
+      transition: all 0.3s;
+      min-width: 80px;
+      text-align: center;
+      pointer-events: auto;
+      cursor: pointer;
+      user-select: none;
+    }
+    #hud-badge:active { opacity: 0.7; }
+
+    /* ── Nav buttons ── */
+    #nav-panel {
+      position: fixed;
+      bottom: 16px;
+      right: 12px;
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .nav-btn {
+      background: rgba(30,30,60,0.9);
+      border: 1px solid #4a4a8a;
+      color: #7ef7c8;
+      font-family: 'Courier New', monospace;
+      font-size: 0.7rem;
+      padding: 7px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      text-align: center;
+      user-select: none;
+      transition: background 0.15s, transform 0.1s;
+      white-space: nowrap;
+    }
+    .nav-btn:active { transform: scale(0.94); background: #2a2a5a; }
+
+    /* ── Scroll canvas area ── */
+    #scroll-area {
+      position: relative;
+      width: 100%;
+    }
+
+    /* canvas rulers — fixed overlays, drawn on scroll */
+    #ruler-canvas-left, #ruler-canvas-right {
+      position: fixed;
+      top: 0;
+      width: 42px;
+      height: 100vh;
+      z-index: 10;
+      pointer-events: none;
+    }
+    #ruler-canvas-left  { left: 0; }
+    #ruler-canvas-right { right: 0; }
+
+    /* center lane */
+    #center-lane {
+      position: absolute;
+      left: 42px; right: 42px;
+      top: 0;
+      background: #0d0d20;
+    }
+
+    /* milestone markers */
+    .milestone {
+      position: absolute;
+      left: 0; right: 0;
+      display: flex;
+      align-items: center;
+      pointer-events: none;
+    }
+
+    .milestone-line {
+      flex: 1;
+      height: 2px;
+    }
+
+    .milestone-label {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 0.75rem;
+      font-weight: bold;
+      padding: 3px 10px;
+      border-radius: 12px;
+      white-space: nowrap;
+      letter-spacing: 0.05em;
+    }
+
+    /* particle canvas */
+    #particle-canvas {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+      z-index: 50;
+    }
+
+    /* celebration overlay */
+    #celebrate {
+      position: fixed;
+      top: 52px; left: 50%;
+      transform: translateX(-50%) scaleY(0);
+      transform-origin: top center;
+      z-index: 200;
+      background: rgba(20,20,50,0.95);
+      border: 2px solid #7ef7c8;
+      border-radius: 0 0 16px 16px;
+      padding: 10px 24px 14px;
+      text-align: center;
+      transition: transform 0.3s cubic-bezier(0.34,1.56,0.64,1);
+      pointer-events: none;
+    }
+    #celebrate.show { transform: translateX(-50%) scaleY(1); }
+    #celebrate .emoji { font-size: 2.8rem; }
+    #celebrate .title { font-size: 1.2rem; font-weight: bold; color: #7ef7c8; margin: 6px 0 2px; }
+    #celebrate .sub   { font-size: 0.8rem; color: #aaa; }
+
+    /* top padding so first content isn't under hud */
+    #top-pad { height: 52px; }
+  </style>
+</head>
+<body>
+
+<!-- HUD -->
+<div id="hud">
+  <div id="hud-dist">0.0 in</div>
+  <div id="hud-vel">— mph</div>
+  <div id="hud-badge">start scrolling</div>
+</div>
+
+<!-- Particle canvas -->
+<canvas id="particle-canvas"></canvas>
+
+<!-- Celebration popup -->
+<div id="celebrate">
+  <div class="emoji" id="cel-emoji"></div>
+  <div class="title" id="cel-title"></div>
+  <div class="sub"   id="cel-sub"></div>
+</div>
+
+<!-- Nav buttons -->
+<div id="nav-panel">
+  <button class="nav-btn" id="btn-top">Top</button>
+  <button class="nav-btn" data-target="foot">One foot</button>
+  <button class="nav-btn" data-target="schoolbus">School bus</button>
+  <button class="nav-btn" data-target="football">Football field</button>
+  <button class="nav-btn" data-target="empire">Empire State Building</button>
+  <button class="nav-btn" data-target="mile">One mile</button>
+  <button class="nav-btn" data-target="earthcirc">Earth's circumference</button>
+  <button class="nav-btn" data-target="moon">The Moon!</button>
+  <button class="nav-btn" data-target="sun">The Sun!</button>
+</div>
+
+<!-- Fixed canvas rulers -->
+<canvas id="ruler-canvas-left"></canvas>
+<canvas id="ruler-canvas-right"></canvas>
+
+<!-- Scrollable area -->
+<div id="top-pad"></div>
+<div id="scroll-area">
+  <div id="center-lane"></div>
+</div>
+
+<script src="index.js"></script>
+</body>
+</html>
